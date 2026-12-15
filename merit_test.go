@@ -1,6 +1,7 @@
 package merit_test
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -45,9 +46,9 @@ func TestLeafAndZeroValue(t *testing.T) {
 	if speed.Name() != "Speed" || speed.At(speedKey).Score() != 0.5 || speed.At("Missing").Score() != 0 {
 		t.Fatalf("unexpected leaf lookup on %v", speed)
 	}
-	if speed.String() != "Speed: 0.5000\n" {
-		t.Fatalf("Leaf.String() = %q, want %q", speed.String(), "Speed: 0.5000\n")
-	}
+	assertPrints(t, speed, `
+		Speed: 0.5000
+	`)
 }
 
 func TestCombinators(t *testing.T) {
@@ -163,40 +164,30 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(diagnosis, 0.60),
 		merit.Weight(availability, 0.40),
 	)
-
-	wantService := strings.Join([]string{
-		"Service: 0.7849",
-		"  Diagnosis: 0.8471",
-		"    Detection: 0.9000",
-		"    Fidelity: 0.8000",
-		"  Availability: 0.7000",
-		"    Primary: 0.9500",
-		"    Replica: 0.7000",
-		"",
-	}, "\n")
-	if service.String() != wantService {
-		t.Fatalf("service.String() mismatch\n--- want ---\n%s--- got ---\n%s", wantService, service.String())
-	}
-
-	wantDiagnosis := strings.Join([]string{
-		"Diagnosis: 0.8471",
-		"  Detection: 0.9000",
-		"  Fidelity: 0.8000",
-		"",
-	}, "\n")
-	if service.At("Diagnosis").String() != wantDiagnosis {
-		t.Fatalf("At(Diagnosis) mismatch\n--- want ---\n%s--- got ---\n%s", wantDiagnosis, service.At("Diagnosis").String())
-	}
-	if service.At("Replica").String() != "Replica: 0.7000\n" {
-		t.Fatalf("At(Replica) = %q, want %q", service.At("Replica").String(), "Replica: 0.7000\n")
-	}
+	assertPrints(t, service, `
+		Service: 0.7849
+		  Diagnosis: 0.8471
+		    Detection: 0.9000
+		    Fidelity: 0.8000
+		  Availability: 0.7000
+		    Primary: 0.9500
+		    Replica: 0.7000
+	`)
+	assertPrints(t, service.At("Diagnosis"), `
+		Diagnosis: 0.8471
+		  Detection: 0.9000
+		  Fidelity: 0.8000
+	`)
+	assertPrints(t, service.At("Replica"), `
+		Replica: 0.7000
+	`)
 
 	// A zero Node passed as a child contributes 0 without printing an unnamed line.
 	withZero := merit.Min("Partial", merit.Node{}, merit.Leaf("Present", 0.80))
-	wantZero := "Partial: 0.0000\n  Present: 0.8000\n"
-	if withZero.String() != wantZero {
-		t.Fatalf("withZero.String() = %q, want %q", withZero.String(), wantZero)
-	}
+	assertPrints(t, withZero, `
+		Partial: 0.0000
+		  Present: 0.8000
+	`)
 }
 
 func TestAlgebraicProperties(t *testing.T) {
@@ -266,4 +257,58 @@ func TestAlgebraicProperties(t *testing.T) {
 			}
 		}
 	}
+}
+
+func assertPrints(t testing.TB, v fmt.Stringer, want string) {
+	t.Helper()
+	got := normalizeText(v.String())
+	exp := normalizeText(dedentText(want))
+	if got != exp {
+		t.Errorf("text mismatch:\n--- want ---\n%s\n--- got ---\n%s", exp, got)
+	}
+}
+
+func normalizeText(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t")
+	}
+	start, end := 0, len(lines)
+	for start < end && lines[start] == "" {
+		start++
+	}
+	for end > start && lines[end-1] == "" {
+		end--
+	}
+	return strings.Join(lines[start:end], "\n")
+}
+
+func dedentText(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	var prefix string
+	found := false
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if !found {
+			prefix, found = indent, true
+			continue
+		}
+		n := min(len(prefix), len(indent))
+		i := 0
+		for i < n && prefix[i] == indent[i] {
+			i++
+		}
+		prefix = prefix[:i]
+	}
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			lines[i] = ""
+			continue
+		}
+		lines[i] = strings.TrimPrefix(line, prefix)
+	}
+	return strings.Join(lines, "\n")
 }
