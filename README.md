@@ -54,13 +54,13 @@ Keep raw measurements and red lines inside `Leaf` constructors. Do not split a t
 ```text
 No (taxonomy folders, duplicate reads):       Yes (flat tree, one leaf per signal):
 
-M                                             M  (WeightedGeometric)
-+-- Guardrails                                +-- Quality  (Harmonic)
-|     +-- HTTP5xxRedLine                      |     +-- Accuracy  (red line + curve)
-|     \-- LatencyRedLine                      |     \-- Coverage  (red line + curve)
-\-- Utility                                   \-- Speed           (red line + curve)
-      +-- HTTP5xxScore
-      \-- LatencyScore
+M                                             M (geometric)
+├─ Guardrails                                 ├─ Quality (harmonic)
+│  ├─ HTTP5xxRedLine                          │  ├─ Accuracy  (red line + curve)
+│  └─ LatencyRedLine                          │  └─ Coverage  (red line + curve)
+└─ Utility                                    └─ Speed        (red line + curve)
+   ├─ HTTP5xxScore
+   └─ LatencyScore
 ```
 
 ### 2. Only Three Combinators
