@@ -1,6 +1,6 @@
 # merit
 
-Compose `[0, 1]` Harrington desirability scores into an inspectable figure of merit. Zero dependencies.
+Compose `[0, 1]` Harrington desirability scores (a common scale where `0` is unacceptable and `1` is ideal) into an inspectable figure of merit. Zero dependencies.
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/ibrhmkoz/merit.svg)](https://pkg.go.dev/github.com/ibrhmkoz/merit)
 
@@ -14,7 +14,7 @@ Map each raw signal and its red-line cliff to `[0, 1]` once at the `Leaf` bounda
 
 ```go
 func httpErrors(rate float64) merit.Node {
-    if rate > 0.05 { // Red line lives at the leaf boundary.
+    if rate < 0 || rate > 0.05 { // Red line lives at the leaf boundary.
         return merit.Leaf("HTTP5xx", 0)
     }
     return merit.Leaf("HTTP5xx", math.Exp(-rate/0.02))
@@ -52,12 +52,12 @@ Different signals speak different units: milliseconds, error rates, counts. Ever
 Keep raw measurements and red lines inside `Leaf` constructors. Do not split a tree into taxonomy folders like `Guardrails` vs. `Utility`. Every branch must express a real trade-off.
 
 ```text
-No (taxonomy folders, duplicate reads):       Yes (flat DAG, one leaf per signal):
+No (taxonomy folders, duplicate reads):       Yes (flat tree, one leaf per signal):
 
 M                                             M  (WeightedGeometric)
 +-- Guardrails                                +-- Quality  (Harmonic)
-|     +-- HTTP5xxRedLine                      |     +-- HTTP5xx   (red line + curve)
-|     \-- LatencyRedLine                      |     \-- Latency   (red line + curve)
+|     +-- HTTP5xxRedLine                      |     +-- Accuracy  (red line + curve)
+|     \-- LatencyRedLine                      |     \-- Coverage  (red line + curve)
 \-- Utility                                   \-- Speed           (red line + curve)
       +-- HTTP5xxScore
       \-- LatencyScore
@@ -75,7 +75,7 @@ Only three trade-offs remain:
 | Combinator | Trade-off | `(0.90, 0.40)` | Use when |
 | :--- | :--- | :---: | :--- |
 | `Min` | Strict floor | `0.4000` | The weakest child sets the score. |
-| `Harmonic` / `WeightedHarmonic` | Bottleneck, smooth gradient | `0.5538` | Precision/recall pairs (F1), flat rollout DAGs where one bad signal must stand out. |
+| `Harmonic` / `WeightedHarmonic` | Bottleneck, smooth gradient | `0.5538` | Precision/recall pairs (F1), flat rollout trees where one bad signal must stand out. |
 | `Geometric` / `WeightedGeometric` | Proportional (constant elasticity) | `0.6000` | Distinct axes like Quality vs. Speed. A 10% drop has the same relative cost everywhere. |
 
 Weights are relative and normalized automatically (`4:1` equals `0.80:0.20`). Non-positive or non-finite weights drop out cleanly.
@@ -85,7 +85,7 @@ Weights are relative and normalized automatically (`4:1` equals `0.80:0.20`). No
 | Excluded | Concrete failure | Why it is gone |
 | :--- | :--- | :--- |
 | `Product` | Ten healthy `0.90` leaves -> `0.90^10 = 0.35` | Not idempotent. Adding a leaf shrinks every existing score. |
-| `Max`, `Dual`, `Co*` | `Max(1.0, 0.0) = 1.0` | 1-veto hides broken siblings. Put fallback checks inside a `Leaf`. |
+| `Max` | `Max(1.0, 0.0) = 1.0` | 1-veto hides broken siblings. Put fallback checks inside a `Leaf`. |
 | `Arithmetic` | `(0.00, 1, 1, 1, 1) = 0.80` | Masks an unacceptable child. Use a positive `Leaf` floor (e.g. `0.05`) for soft penalties. |
 | `Power(p)` | `p = -0.43` vs. `p = +0.01` | Arbitrary knobs invite overfitting and hide where zero-absorption ends. |
 

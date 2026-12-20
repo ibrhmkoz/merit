@@ -6,8 +6,10 @@ import (
 	"strings"
 )
 
+// Key identifies a node in a score tree.
 type Key string
 
+// String returns the key's underlying text.
 func (k Key) String() string { return string(k) }
 
 // Weighted pairs a child node with its relative weight at a weighted combinator.
@@ -23,6 +25,7 @@ func Weight(node Node, weight float64) Weighted {
 
 // Node is an evaluated [0, 1] utility node in a score tree. The zero value scores 0.
 type Node struct {
+	_ [0]func() // prevent accidental pointer comparison via ==
 	e *entry
 }
 
@@ -56,13 +59,20 @@ type edge struct {
 	weight float64 // normalized [0, 1] when kind == weightActive
 }
 
-func (n Node) Name() string {
+// IsZero reports whether n is the zero Node (missing or uninitialized).
+func (n Node) IsZero() bool {
+	return n.e == nil
+}
+
+// Key returns the node's key, or "" for the zero Node.
+func (n Node) Key() Key {
 	if n.e == nil {
 		return ""
 	}
-	return string(n.e.key)
+	return n.e.key
 }
 
+// Score returns the node's evaluated [0, 1] score, or 0 for the zero Node.
 func (n Node) Score() float64 {
 	if n.e == nil {
 		return 0
@@ -70,6 +80,8 @@ func (n Node) Score() float64 {
 	return n.e.score
 }
 
+// At finds the first active node with the given key in pre-order traversal (root first).
+// Dropped branches and zero Node children are skipped. Returns the zero Node if not found.
 func (n Node) At(key Key) Node {
 	if n.e == nil {
 		return Node{}
@@ -195,20 +207,38 @@ func unweightedEdges(children []Node) []edge {
 	return edges
 }
 
+func scoreBounds(terms []term) (lo, hi float64) {
+	lo, hi = terms[0].score, terms[0].score
+	for _, t := range terms[1:] {
+		lo = min(lo, t.score)
+		hi = max(hi, t.score)
+	}
+	return lo, hi
+}
+
 func harmonicTerms(terms []term) float64 {
+	lo, hi := scoreBounds(terms)
+	if lo == 0 || lo == hi {
+		return lo
+	}
+	// Scale reciprocals by lo so tiny positive scores like 1e-310 never overflow to +Inf.
 	var reciprocal float64
 	for _, t := range terms {
-		reciprocal += t.weight / t.score
+		reciprocal += t.weight * (lo / t.score)
 	}
-	return clamp01(1 / reciprocal)
+	return min(hi, max(lo, lo/reciprocal))
 }
 
 func geometricTerms(terms []term) float64 {
+	lo, hi := scoreBounds(terms)
+	if lo == 0 || lo == hi {
+		return lo
+	}
 	var logSum float64
 	for _, t := range terms {
 		logSum += t.weight * math.Log(t.score)
 	}
-	return clamp01(math.Exp(logSum))
+	return min(hi, max(lo, math.Exp(logSum)))
 }
 
 func branch(key Key, op combinator, score float64, children []edge) Node {
@@ -223,6 +253,9 @@ func (e *entry) find(key Key) *entry {
 		return e
 	}
 	for i := range e.children {
+		if e.children[i].kind == weightDropped {
+			continue
+		}
 		if found := e.children[i].node.find(key); found != nil {
 			return found
 		}
@@ -280,17 +313,27 @@ func (e *entry) writeChildren(out *strings.Builder, prefix string) {
 }
 
 func formatWeight(weight float64) string {
-	if math.Round(weight*100) < 1 {
+	// Reserve 100% for a single active child and <1% for sub-0.5% active weights.
+	pct := int(math.Round(weight * 100))
+	switch {
+	case pct <= 0:
 		return "<1%"
+	case pct >= 100 && weight < 1:
+		return "99%"
+	default:
+		return fmt.Sprintf("%2d%%", pct)
 	}
-	return fmt.Sprintf("%2.0f%%", weight*100)
 }
 
 func (e *entry) label() string {
-	if e.op == opLeaf {
+	switch {
+	case e.op == opLeaf:
 		return string(e.key)
+	case e.key == "":
+		return fmt.Sprintf("(%s)", e.op)
+	default:
+		return fmt.Sprintf("%s (%s)", e.key, e.op)
 	}
-	return fmt.Sprintf("%s (%s)", e.key, e.op)
 }
 
 func bar(score float64) string {

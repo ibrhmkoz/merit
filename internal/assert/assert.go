@@ -7,18 +7,22 @@ import (
 	"testing"
 )
 
-// Prints compares v.String() against want after stripping shared indentation and outer blank lines.
+// Prints compares v.String() against want after dedenting want and stripping its outer blank lines.
+// Unlike want, v.String() is checked verbatim (including trailing spaces and trailing newline).
 func Prints(t testing.TB, v fmt.Stringer, want string) {
 	t.Helper()
-	got := normalize(v.String())
-	exp := normalize(dedent(want))
+	got := strings.ReplaceAll(v.String(), "\r\n", "\n")
+	exp := normalizeWant(want)
+	if exp != "" {
+		exp += "\n"
+	}
 	if got != exp {
-		t.Errorf("text mismatch:\n--- want ---\n%s\n--- got ---\n%s", exp, got)
+		t.Errorf("text mismatch:\n--- want ---\n%q\n--- got ---\n%q", exp, got)
 	}
 }
 
-func normalize(s string) string {
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+func normalizeWant(s string) string {
+	lines := strings.Split(strings.ReplaceAll(dedent(s), "\r\n", "\n"), "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(line, " \t")
 	}

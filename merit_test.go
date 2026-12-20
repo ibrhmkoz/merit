@@ -11,8 +11,8 @@ import (
 
 func TestLeafAndZeroValue(t *testing.T) {
 	var zero merit.Node
-	if zero.Score() != 0 || zero.Name() != "" || zero.String() != "" || zero.At("Speed").Score() != 0 {
-		t.Fatalf("zero Node must return empty values, got score=%v name=%q str=%q", zero.Score(), zero.Name(), zero.String())
+	if !zero.IsZero() || zero.Score() != 0 || zero.Key() != "" || zero.String() != "" || !zero.At("Speed").IsZero() {
+		t.Fatalf("zero Node must return empty values, got isZero=%v score=%v key=%q str=%q", zero.IsZero(), zero.Score(), zero.Key(), zero.String())
 	}
 
 	const speedKey merit.Key = "Speed"
@@ -36,13 +36,13 @@ func TestLeafAndZeroValue(t *testing.T) {
 	}
 	for _, tc := range cases {
 		leaf := merit.Leaf(speedKey, tc.raw)
-		if leaf.Score() != tc.want || math.Signbit(leaf.Score()) {
-			t.Errorf("Leaf(%v).Score() = %v (signbit=%v), want %v", tc.raw, leaf.Score(), math.Signbit(leaf.Score()), tc.want)
+		if leaf.IsZero() || leaf.Score() != tc.want || math.Signbit(leaf.Score()) {
+			t.Errorf("Leaf(%v): isZero=%v score=%v (signbit=%v), want %v", tc.raw, leaf.IsZero(), leaf.Score(), math.Signbit(leaf.Score()), tc.want)
 		}
 	}
 
 	speed := merit.Leaf(speedKey, 0.5)
-	if speed.Name() != "Speed" || speed.At(speedKey).Score() != 0.5 || speed.At("Missing").Score() != 0 {
+	if speed.Key() != speedKey || speed.At(speed.Key()).Score() != 0.5 || !speed.At("Missing").IsZero() {
 		t.Fatalf("unexpected leaf lookup on %v", speed)
 	}
 	assert.Prints(t, speed, `
@@ -102,6 +102,20 @@ func TestCombinators(t *testing.T) {
 	if merit.WeightedGeometric("Empty").Score() != 0 {
 		t.Error("WeightedGeometric on empty children must score 0")
 	}
+
+	// Tiny positive scores must not overflow reciprocals in Harmonic.
+	tinyA := merit.Leaf("TinyA", 1e-310)
+	tinyB := merit.Leaf("TinyB", 1e-310)
+	tinyC := merit.Leaf("TinyC", 2e-310)
+	if got := merit.Harmonic("TinySame", tinyA, tinyB).Score(); got != 1e-310 {
+		t.Errorf("Harmonic(1e-310, 1e-310) = %g, want 1e-310", got)
+	}
+	tinyMin := merit.Min("TinyMin", tinyA, tinyC).Score()
+	tinyHarm := merit.Harmonic("TinyHarm", tinyA, tinyC).Score()
+	tinyGeom := merit.Geometric("TinyGeom", tinyA, tinyC).Score()
+	if !(tinyMin > 0 && tinyMin <= tinyHarm && tinyHarm <= tinyGeom) {
+		t.Errorf("tiny ordering broken: min=%g harm=%g geom=%g", tinyMin, tinyHarm, tinyGeom)
+	}
 }
 
 func TestWeightedCombinators(t *testing.T) {
@@ -144,18 +158,43 @@ func TestWeightedCombinators(t *testing.T) {
 	hugeA := merit.Leaf("A", 0.10)
 	hugeB := merit.Leaf("B", 0.10)
 	hugeHarm := merit.WeightedHarmonic("HugeH", merit.Weight(hugeA, 1e308), merit.Weight(hugeB, 1e308))
-	if math.Abs(hugeHarm.Score()-0.10) > 1e-12 {
-		t.Errorf("WeightedHarmonic huge weights = %.6f, want 0.10", hugeHarm.Score())
+	if hugeHarm.Score() != 0.10 {
+		t.Errorf("WeightedHarmonic huge weights = %.16f, want 0.10", hugeHarm.Score())
 	}
 	hugeGeom := merit.WeightedGeometric("HugeG", merit.Weight(hugeA, 1e308), merit.Weight(hugeB, 1e308))
-	if math.Abs(hugeGeom.Score()-0.10) > 1e-12 {
-		t.Errorf("WeightedGeometric huge weights = %.6f, want 0.10", hugeGeom.Score())
+	if hugeGeom.Score() != 0.10 {
+		t.Errorf("WeightedGeometric huge weights = %.16f, want 0.10", hugeGeom.Score())
 	}
 	assert.Prints(t, hugeHarm, `
 		0.1000 █░░░░░░░░░ HugeH (harmonic)
 		0.1000 █░░░░░░░░░ ├─ 50% A
 		0.1000 █░░░░░░░░░ └─ 50% B
 	`)
+
+	// All-1.0 children stay exact 1.0 with a full 10-cell bar across tricky denominators.
+	allOneWeighted := merit.WeightedHarmonic(
+		"Rollout",
+		merit.Weight(merit.Leaf("API", 1), 2),
+		merit.Weight(merit.Leaf("DB", 1), 3),
+		merit.Weight(merit.Leaf("Cache", 1), 1),
+	)
+	if allOneWeighted.Score() != 1 {
+		t.Errorf("WeightedHarmonic(1, 1, 1) with 2:3:1 = %.17f, want exact 1", allOneWeighted.Score())
+	}
+	assert.Prints(t, allOneWeighted, `
+		1.0000 ██████████ Rollout (harmonic)
+		1.0000 ██████████ ├─ 33% API
+		1.0000 ██████████ ├─ 50% DB
+		1.0000 ██████████ └─ 17% Cache
+	`)
+
+	nineOnes := make([]merit.Node, 9)
+	for i := range nineOnes {
+		nineOnes[i] = merit.Leaf("L", 1)
+	}
+	if got := merit.Harmonic("Nine", nineOnes...).Score(); got != 1 {
+		t.Errorf("Harmonic on 9 ones = %.17f, want exact 1", got)
+	}
 
 	// All-inactive weights score 0.
 	if got := merit.WeightedHarmonic("ZeroWeight", merit.Weight(rigor, 0), merit.Weight(speed, -1)).Score(); got != 0 {
@@ -224,7 +263,7 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		1.0000 █████████░ └─ AlmostOne
 	`)
 
-	// Dropped weights omit percentages; tiny active weights show <1%.
+	// Dropped weights omit percentages; tiny active weights show <1%, and 199:1 stays aligned as 99%/1%.
 	rollout := merit.WeightedHarmonic(
 		"Rollout",
 		merit.Weight(merit.Leaf("Rigor", 0.90), 400),
@@ -239,6 +278,31 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		0.8000 ████████░░ ├─ <1% Tiny
 		0.0000 ░░░░░░░░░░ └─ Canary (dropped)
 	`)
+
+	halfPercent := merit.WeightedGeometric(
+		"HalfPercent",
+		merit.Weight(merit.Leaf("Healthy", 0.90), 199),
+		merit.Weight(merit.Leaf("Fatal", 0.00), 1),
+	)
+	assert.Prints(t, halfPercent, `
+		0.0000 ░░░░░░░░░░ HalfPercent (geometric)
+		0.9000 █████████░ ├─ 99% Healthy
+		0.0000 ░░░░░░░░░░ └─  1% Fatal
+	`)
+
+	// At skips dropped branches so active siblings with the same key win, and dropped-only keys return zero.
+	withDropped := merit.WeightedGeometric(
+		"Mixed",
+		merit.Weight(merit.Leaf("Latency", 0.10), 0),
+		merit.Weight(merit.Leaf("Latency", 0.90), 1),
+		merit.Weight(merit.Leaf("Disabled", 0.50), 0),
+	)
+	if got := withDropped.At("Latency"); got.IsZero() || got.Score() != 0.90 {
+		t.Fatalf("At(Latency) = (isZero=%v score=%v), want active 0.90", got.IsZero(), got.Score())
+	}
+	if !withDropped.At("Disabled").IsZero() {
+		t.Fatalf("At(Disabled) must return zero Node for dropped branch")
+	}
 
 	// All-dropped weights score 0 and mark every child dropped.
 	allDropped := merit.WeightedGeometric(
@@ -275,7 +339,7 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		0.6000 ██████░░░░    └─ L4
 	`)
 
-	// Weighted zero Node child and unnamed leaf format without trailing spaces.
+	// Weighted zero Node child, unnamed leaf, and unnamed branch format cleanly without extra spaces.
 	weightedZero := merit.WeightedGeometric(
 		"WeightedZero",
 		merit.Weight(merit.Node{}, 1),
@@ -286,19 +350,23 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		0.0000 ░░░░░░░░░░ ├─ 50% <zero>
 		0.8000 ████████░░ └─ 50% Present
 	`)
-	if got := merit.Leaf("", 0.5).String(); got != "0.5000 █████░░░░░\n" {
-		t.Errorf("unnamed leaf String() = %q, want %q", got, "0.5000 █████░░░░░\n")
-	}
+	assert.Prints(t, merit.Leaf("", 0.5), `
+		0.5000 █████░░░░░
+	`)
+	assert.Prints(t, merit.Min("", merit.Leaf("API", 0.5)), `
+		0.5000 █████░░░░░ (min)
+		0.5000 █████░░░░░ └─ API
+	`)
 
-	// A zero Node child stays visible as <zero> and does not match At("").
-	withZero := merit.Min("Partial", merit.Node{}, merit.Leaf("Present", 0.80))
-	if withZero.At("").Name() != "" || withZero.At("").Score() != 0 {
-		t.Fatalf(`At("") must not match <zero> child`)
+	// A zero Node child stays visible as <zero> and is skipped by At("") in favor of a real unnamed leaf.
+	withZero := merit.Min("Partial", merit.Node{}, merit.Leaf("", 0.80))
+	if found := withZero.At(""); found.IsZero() || found.Score() != 0.80 {
+		t.Fatalf(`At("") = (isZero=%v score=%v), want real unnamed leaf 0.80`, found.IsZero(), found.Score())
 	}
 	assert.Prints(t, withZero, `
 		0.0000 ░░░░░░░░░░ Partial (min)
 		0.0000 ░░░░░░░░░░ ├─ <zero>
-		0.8000 ████████░░ └─ Present
+		0.8000 ████████░░ └─
 	`)
 
 	assert.Prints(t, merit.Min("Empty"), `
@@ -322,39 +390,62 @@ func TestAlgebraicProperties(t *testing.T) {
 		c := merit.Leaf("C", z)
 
 		// Equal weights preserve Min <= Harmonic <= Geometric.
-		chain := []float64{
-			merit.Min("N", a, b, c).Score(),
-			merit.Harmonic("N", a, b, c).Score(),
-			merit.Geometric("N", a, b, c).Score(),
-		}
-		for i, got := range chain {
+		minScore := merit.Min("N", a, b, c).Score()
+		harmScore := merit.Harmonic("N", a, b, c).Score()
+		geomScore := merit.Geometric("N", a, b, c).Score()
+		for i, got := range []float64{minScore, harmScore, geomScore} {
 			if math.IsNaN(got) || got < 0 || got > 1 {
 				t.Fatalf("trial %d op %d out of [0, 1]: %v", trial, i, got)
 			}
-			if i > 0 && chain[i-1] > got+1e-12 {
-				t.Fatalf("trial %d ordering broken at %d: %.12f > %.12f", trial, i, chain[i-1], got)
-			}
+		}
+		if minScore > harmScore || harmScore > geomScore+1e-12 {
+			t.Fatalf("trial %d ordering broken: min=%.15f harm=%.15f geom=%.15f", trial, minScore, harmScore, geomScore)
 		}
 
 		// Weighted ordering preserves Min <= WeightedHarmonic <= WeightedGeometric.
 		wa := merit.Weight(a, w1)
 		wb := merit.Weight(b, w2)
 		wc := merit.Weight(c, w3)
-		wChain := []float64{
-			merit.Min("N", a, b, c).Score(),
-			merit.WeightedHarmonic("N", wa, wb, wc).Score(),
-			merit.WeightedGeometric("N", wa, wb, wc).Score(),
-		}
-		for i, got := range wChain {
-			if math.IsNaN(got) || got < 0 || got > 1 {
-				t.Fatalf("trial %d weighted op %d out of [0, 1]: %v", trial, i, got)
-			}
-			if i > 0 && wChain[i-1] > got+1e-12 {
-				t.Fatalf("trial %d weighted ordering broken at %d: %.12f > %.12f", trial, i, wChain[i-1], got)
-			}
+		wHarm := merit.WeightedHarmonic("N", wa, wb, wc).Score()
+		wGeom := merit.WeightedGeometric("N", wa, wb, wc).Score()
+		if minScore > wHarm || wHarm > wGeom+1e-12 {
+			t.Fatalf("trial %d weighted ordering broken: min=%.15f harm=%.15f geom=%.15f", trial, minScore, wHarm, wGeom)
 		}
 
-		// Idempotency: every combinator preserves the Harrington scale f(x, x, x) == x.
+		// Permutation invariance: reordering children preserves the score.
+		if math.Abs(merit.Harmonic("N", c, a, b).Score()-harmScore) > 1e-12 {
+			t.Fatalf("trial %d Harmonic permutation drift", trial)
+		}
+		if math.Abs(merit.Geometric("N", c, a, b).Score()-geomScore) > 1e-12 {
+			t.Fatalf("trial %d Geometric permutation drift", trial)
+		}
+		if math.Abs(merit.WeightedHarmonic("N", wc, wa, wb).Score()-wHarm) > 1e-12 {
+			t.Fatalf("trial %d WeightedHarmonic permutation drift", trial)
+		}
+		if math.Abs(merit.WeightedGeometric("N", wc, wa, wb).Score()-wGeom) > 1e-12 {
+			t.Fatalf("trial %d WeightedGeometric permutation drift", trial)
+		}
+
+		// Monotonicity: raising one child never lowers the parent score.
+		aUp := merit.Leaf("A", min(1, x+0.05))
+		waUp := merit.Weight(aUp, w1)
+		if merit.Min("N", aUp, b, c).Score() < minScore {
+			t.Fatalf("trial %d Min violated monotonicity", trial)
+		}
+		if merit.Harmonic("N", aUp, b, c).Score() < harmScore-1e-12 {
+			t.Fatalf("trial %d Harmonic violated monotonicity", trial)
+		}
+		if merit.Geometric("N", aUp, b, c).Score() < geomScore-1e-12 {
+			t.Fatalf("trial %d Geometric violated monotonicity", trial)
+		}
+		if merit.WeightedHarmonic("N", waUp, wb, wc).Score() < wHarm-1e-12 {
+			t.Fatalf("trial %d WeightedHarmonic violated monotonicity", trial)
+		}
+		if merit.WeightedGeometric("N", waUp, wb, wc).Score() < wGeom-1e-12 {
+			t.Fatalf("trial %d WeightedGeometric violated monotonicity", trial)
+		}
+
+		// Exact idempotency: every combinator preserves f(x, x, x) == x without drift.
 		u1 := merit.Leaf("S1", x)
 		u2 := merit.Leaf("S2", x)
 		u3 := merit.Leaf("S3", x)
@@ -368,8 +459,8 @@ func TestAlgebraicProperties(t *testing.T) {
 			merit.WeightedHarmonic("N", same1, same2, same3).Score(),
 			merit.WeightedGeometric("N", same1, same2, same3).Score(),
 		} {
-			if math.Abs(got-x) > 1e-11 {
-				t.Fatalf("trial %d idempotency broken at %d: got %.12f, want %.12f", trial, i, got, x)
+			if got != x {
+				t.Fatalf("trial %d idempotency broken at %d: got %.17f, want %.17f", trial, i, got, x)
 			}
 		}
 	}
