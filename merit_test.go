@@ -46,7 +46,7 @@ func TestLeafAndZeroValue(t *testing.T) {
 		t.Fatalf("unexpected leaf lookup on %v", speed)
 	}
 	assert.Prints(t, speed, `
-		Speed: 0.5000
+		0.5000 [#####.....] Speed
 	`)
 }
 
@@ -140,6 +140,23 @@ func TestWeightedCombinators(t *testing.T) {
 		}
 	}
 
+	// Huge finite weights normalize without overflowing to +Inf.
+	hugeA := merit.Leaf("A", 0.10)
+	hugeB := merit.Leaf("B", 0.10)
+	hugeHarm := merit.WeightedHarmonic("HugeH", merit.Weight(hugeA, 1e308), merit.Weight(hugeB, 1e308))
+	if math.Abs(hugeHarm.Score()-0.10) > 1e-12 {
+		t.Errorf("WeightedHarmonic huge weights = %.6f, want 0.10", hugeHarm.Score())
+	}
+	hugeGeom := merit.WeightedGeometric("HugeG", merit.Weight(hugeA, 1e308), merit.Weight(hugeB, 1e308))
+	if math.Abs(hugeGeom.Score()-0.10) > 1e-12 {
+		t.Errorf("WeightedGeometric huge weights = %.6f, want 0.10", hugeGeom.Score())
+	}
+	assert.Prints(t, hugeHarm, `
+		0.1000 [#.........] HugeH (harmonic)
+		0.1000 [#.........] +- 50% A
+		0.1000 [#.........] \- 50% B
+	`)
+
 	// All-inactive weights score 0.
 	if got := merit.WeightedHarmonic("ZeroWeight", merit.Weight(rigor, 0), merit.Weight(speed, -1)).Score(); got != 0 {
 		t.Errorf("WeightedHarmonic on inactive weights = %v, want 0", got)
@@ -164,28 +181,128 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(availability, 0.40),
 	)
 	assert.Prints(t, service, `
-		Service: 0.7849
-		  Diagnosis: 0.8471
-		    Detection: 0.9000
-		    Fidelity: 0.8000
-		  Availability: 0.7000
-		    Primary: 0.9500
-		    Replica: 0.7000
+		0.7849 [########..] Service (geometric)
+		0.8471 [########..] +- 60% Diagnosis (harmonic)
+		0.9000 [#########.] |  +- Detection
+		0.8000 [########..] |  \- Fidelity
+		0.7000 [#######...] \- 40% Availability (min)
+		0.9500 [#########.]    +- Primary
+		0.7000 [#######...]    \- Replica
 	`)
 	assert.Prints(t, service.At("Diagnosis"), `
-		Diagnosis: 0.8471
-		  Detection: 0.9000
-		  Fidelity: 0.8000
+		0.8471 [########..] Diagnosis (harmonic)
+		0.9000 [#########.] +- Detection
+		0.8000 [########..] \- Fidelity
 	`)
 	assert.Prints(t, service.At("Replica"), `
-		Replica: 0.7000
+		0.7000 [#######...] Replica
 	`)
 
-	// A zero Node passed as a child contributes 0 without printing an unnamed line.
+	// Exact 0 and 1 keep distinct bars; interior values clamp to 1..9 cells.
+	boundaries := merit.Geometric(
+		"Boundaries",
+		merit.Leaf("Floor", 0.04),
+		merit.Leaf("NearIdeal", 0.96),
+		merit.Leaf("Ideal", 1.00),
+	)
+	assert.Prints(t, boundaries, `
+		0.3374 [###.......] Boundaries (geometric)
+		0.0400 [#.........] +- Floor
+		0.9600 [#########.] +- NearIdeal
+		1.0000 [##########] \- Ideal
+	`)
+
+	// Bar reflects the unrounded score, so tiny positive floors stay distinct from exact 0/1.
+	nearExtremes := merit.Min(
+		"Extremes",
+		merit.Leaf("AlmostZero", 0.00004),
+		merit.Leaf("AlmostOne", 0.99996),
+	)
+	assert.Prints(t, nearExtremes, `
+		0.0000 [#.........] Extremes (min)
+		0.0000 [#.........] +- AlmostZero
+		1.0000 [#########.] \- AlmostOne
+	`)
+
+	// Dropped weights omit percentages; tiny active weights show <1%.
+	rollout := merit.WeightedHarmonic(
+		"Rollout",
+		merit.Weight(merit.Leaf("Rigor", 0.90), 400),
+		merit.Weight(merit.Leaf("Speed", 0.50), 100),
+		merit.Weight(merit.Leaf("Tiny", 0.80), 1),
+		merit.Weight(merit.Leaf("Canary", 0.00), 0),
+	)
+	assert.Prints(t, rollout, `
+		0.7759 [########..] Rollout (harmonic)
+		0.9000 [#########.] +- 80% Rigor
+		0.5000 [#####.....] +- 20% Speed
+		0.8000 [########..] +- <1% Tiny
+		0.0000 [..........] \- Canary (dropped)
+	`)
+
+	// All-dropped weights score 0 and mark every child dropped.
+	allDropped := merit.WeightedGeometric(
+		"AllDropped",
+		merit.Weight(merit.Leaf("A", 0.90), 0),
+		merit.Weight(merit.Leaf("B", 0.80), math.NaN()),
+		merit.Weight(merit.Leaf("C", 0.70), math.Inf(1)),
+	)
+	assert.Prints(t, allDropped, `
+		0.0000 [..........] AllDropped (geometric)
+		0.9000 [#########.] +- A (dropped)
+		0.8000 [########..] +- B (dropped)
+		0.7000 [#######...] \- C (dropped)
+	`)
+
+	// Three-level nesting exercises both "|  " and "   " continuation prefixes.
+	deep := merit.Geometric(
+		"Root",
+		merit.Min(
+			"BranchA",
+			merit.Harmonic("SubA", merit.Leaf("L1", 0.90), merit.Leaf("L2", 0.80)),
+			merit.Leaf("L3", 0.70),
+		),
+		merit.Min("BranchB", merit.Leaf("L4", 0.60)),
+	)
+	assert.Prints(t, deep, `
+		0.6481 [######....] Root (geometric)
+		0.7000 [#######...] +- BranchA (min)
+		0.8471 [########..] |  +- SubA (harmonic)
+		0.9000 [#########.] |  |  +- L1
+		0.8000 [########..] |  |  \- L2
+		0.7000 [#######...] |  \- L3
+		0.6000 [######....] \- BranchB (min)
+		0.6000 [######....]    \- L4
+	`)
+
+	// Weighted zero Node child and unnamed leaf format without trailing spaces.
+	weightedZero := merit.WeightedGeometric(
+		"WeightedZero",
+		merit.Weight(merit.Node{}, 1),
+		merit.Weight(merit.Leaf("Present", 0.80), 1),
+	)
+	assert.Prints(t, weightedZero, `
+		0.0000 [..........] WeightedZero (geometric)
+		0.0000 [..........] +- 50% <zero>
+		0.8000 [########..] \- 50% Present
+	`)
+	if got := merit.Leaf("", 0.5).String(); got != "0.5000 [#####.....]\n" {
+		t.Errorf("unnamed leaf String() = %q, want %q", got, "0.5000 [#####.....]\n")
+	}
+
+	// A zero Node child stays visible as <zero> and does not match At("").
 	withZero := merit.Min("Partial", merit.Node{}, merit.Leaf("Present", 0.80))
+	if withZero.At("").Name() != "" || withZero.At("").Score() != 0 {
+		t.Fatalf(`At("") must not match <zero> child`)
+	}
 	assert.Prints(t, withZero, `
-		Partial: 0.0000
-		  Present: 0.8000
+		0.0000 [..........] Partial (min)
+		0.0000 [..........] +- <zero>
+		0.8000 [########..] \- Present
+	`)
+
+	assert.Prints(t, merit.Min("Empty"), `
+		0.0000 [..........] Empty (min)
 	`)
 }
 
