@@ -6,12 +6,6 @@ import (
 	"strings"
 )
 
-// Key identifies a node in a score tree.
-type Key string
-
-// String returns the key's underlying text.
-func (k Key) String() string { return string(k) }
-
 // Weighted pairs a child node with its relative weight at a weighted combinator.
 type Weighted struct {
 	Node   Node
@@ -47,7 +41,7 @@ const (
 )
 
 type entry struct {
-	key      Key
+	name     string
 	op       combinator
 	score    float64
 	children []edge
@@ -64,12 +58,12 @@ func (n Node) IsZero() bool {
 	return n.e == nil
 }
 
-// Key returns the node's key, or "" for the zero Node.
-func (n Node) Key() Key {
+// Name returns the node's name, or "" for the zero Node.
+func (n Node) Name() string {
 	if n.e == nil {
 		return ""
 	}
-	return n.e.key
+	return n.e.name
 }
 
 // Score returns the node's evaluated [0, 1] score, or 0 for the zero Node.
@@ -80,13 +74,13 @@ func (n Node) Score() float64 {
 	return n.e.score
 }
 
-// At finds the first active node with the given key in pre-order traversal (root first).
+// At finds the first active node with the given name in pre-order traversal (root first).
 // Dropped branches and zero Node children are skipped. Returns the zero Node if not found.
-func (n Node) At(key Key) Node {
+func (n Node) At(name string) Node {
 	if n.e == nil {
 		return Node{}
 	}
-	return Node{e: n.e.find(key)}
+	return Node{e: n.e.find(name)}
 }
 
 // String formats the score subtree with a fixed-width [0, 1] score and bar gutter on the left,
@@ -102,42 +96,42 @@ func (n Node) String() string {
 }
 
 // Leaf constructs an atomic [0, 1] node, clamping out-of-range scores and mapping NaN to 0.
-func Leaf(key Key, score float64) Node {
-	return Node{e: &entry{key: key, score: clamp01(score)}}
+func Leaf(name string, score float64) Node {
+	return Node{e: &entry{name: name, score: clamp01(score)}}
 }
 
 // Min selects the weakest child with zero compensation.
-func Min(key Key, children ...Node) Node {
+func Min(name string, children ...Node) Node {
 	if len(children) == 0 {
-		return branch(key, opMin, 0, nil)
+		return branch(name, opMin, 0, nil)
 	}
 	lowest := children[0].Score()
 	for _, child := range children[1:] {
 		lowest = min(lowest, child.Score())
 	}
-	return branch(key, opMin, lowest, unweightedEdges(children))
+	return branch(name, opMin, lowest, unweightedEdges(children))
 }
 
 // Harmonic computes the equal-weight harmonic mean for bottleneck pairs.
-func Harmonic(key Key, children ...Node) Node {
-	return combineEqual(key, opHarmonic, children, harmonicTerms)
+func Harmonic(name string, children ...Node) Node {
+	return combineEqual(name, opHarmonic, children, harmonicTerms)
 }
 
 // WeightedHarmonic computes the weighted harmonic mean with positive weights normalized to 1.
 // Non-positive or non-finite weights drop out.
-func WeightedHarmonic(key Key, children ...Weighted) Node {
-	return combineWeighted(key, opHarmonic, children, harmonicTerms)
+func WeightedHarmonic(name string, children ...Weighted) Node {
+	return combineWeighted(name, opHarmonic, children, harmonicTerms)
 }
 
 // Geometric computes the equal-weight geometric mean for proportional trade-offs.
-func Geometric(key Key, children ...Node) Node {
-	return combineEqual(key, opGeometric, children, geometricTerms)
+func Geometric(name string, children ...Node) Node {
+	return combineEqual(name, opGeometric, children, geometricTerms)
 }
 
 // WeightedGeometric computes the weighted geometric mean with positive weights normalized to 1.
 // Non-positive or non-finite weights drop out.
-func WeightedGeometric(key Key, children ...Weighted) Node {
-	return combineWeighted(key, opGeometric, children, geometricTerms)
+func WeightedGeometric(name string, children ...Weighted) Node {
+	return combineWeighted(name, opGeometric, children, geometricTerms)
 }
 
 type term struct {
@@ -145,24 +139,24 @@ type term struct {
 	weight float64
 }
 
-func combineEqual(key Key, op combinator, children []Node, reduce func([]term) float64) Node {
+func combineEqual(name string, op combinator, children []Node, reduce func([]term) float64) Node {
 	if len(children) == 0 {
-		return branch(key, op, 0, nil)
+		return branch(name, op, 0, nil)
 	}
 	weight := 1 / float64(len(children))
 	terms := make([]term, len(children))
 	for i, child := range children {
 		terms[i] = term{score: child.Score(), weight: weight}
 	}
-	return branch(key, op, reduce(terms), unweightedEdges(children))
+	return branch(name, op, reduce(terms), unweightedEdges(children))
 }
 
-func combineWeighted(key Key, op combinator, children []Weighted, reduce func([]term) float64) Node {
+func combineWeighted(name string, op combinator, children []Weighted, reduce func([]term) float64) Node {
 	terms, edges := normalizeWeights(children)
 	if len(terms) == 0 {
-		return branch(key, op, 0, edges)
+		return branch(name, op, 0, edges)
 	}
-	return branch(key, op, reduce(terms), edges)
+	return branch(name, op, reduce(terms), edges)
 }
 
 func normalizeWeights(children []Weighted) ([]term, []edge) {
@@ -241,22 +235,22 @@ func geometricTerms(terms []term) float64 {
 	return min(hi, max(lo, math.Exp(logSum)))
 }
 
-func branch(key Key, op combinator, score float64, children []edge) Node {
-	return Node{e: &entry{key: key, op: op, score: score, children: children}}
+func branch(name string, op combinator, score float64, children []edge) Node {
+	return Node{e: &entry{name: name, op: op, score: score, children: children}}
 }
 
-func (e *entry) find(key Key) *entry {
+func (e *entry) find(name string) *entry {
 	if e == nil {
 		return nil
 	}
-	if e.key == key {
+	if e.name == name {
 		return e
 	}
 	for i := range e.children {
 		if e.children[i].kind == weightDropped {
 			continue
 		}
-		if found := e.children[i].node.find(key); found != nil {
+		if found := e.children[i].node.find(name); found != nil {
 			return found
 		}
 	}
@@ -328,11 +322,11 @@ func formatWeight(weight float64) string {
 func (e *entry) label() string {
 	switch {
 	case e.op == opLeaf:
-		return string(e.key)
-	case e.key == "":
+		return e.name
+	case e.name == "":
 		return fmt.Sprintf("(%s)", e.op)
 	default:
-		return fmt.Sprintf("%s (%s)", e.key, e.op)
+		return fmt.Sprintf("%s (%s)", e.name, e.op)
 	}
 }
 

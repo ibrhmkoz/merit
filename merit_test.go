@@ -11,13 +11,8 @@ import (
 
 func TestLeafAndZeroValue(t *testing.T) {
 	var zero merit.Node
-	if !zero.IsZero() || zero.Score() != 0 || zero.Key() != "" || zero.String() != "" || !zero.At("Speed").IsZero() {
-		t.Fatalf("zero Node must return empty values, got isZero=%v score=%v key=%q str=%q", zero.IsZero(), zero.Score(), zero.Key(), zero.String())
-	}
-
-	const speedKey merit.Key = "Speed"
-	if speedKey.String() != "Speed" {
-		t.Fatalf("Key.String() = %q, want Speed", speedKey.String())
+	if !zero.IsZero() || zero.Score() != 0 || zero.Name() != "" || zero.String() != "" || !zero.At("Speed").IsZero() {
+		t.Fatalf("zero Node must return empty values, got isZero=%v score=%v name=%q str=%q", zero.IsZero(), zero.Score(), zero.Name(), zero.String())
 	}
 
 	cases := []struct {
@@ -35,14 +30,14 @@ func TestLeafAndZeroValue(t *testing.T) {
 		{math.Inf(1), 1},
 	}
 	for _, tc := range cases {
-		leaf := merit.Leaf(speedKey, tc.raw)
+		leaf := merit.Leaf("Speed", tc.raw)
 		if leaf.IsZero() || leaf.Score() != tc.want || math.Signbit(leaf.Score()) {
 			t.Errorf("Leaf(%v): isZero=%v score=%v (signbit=%v), want %v", tc.raw, leaf.IsZero(), leaf.Score(), math.Signbit(leaf.Score()), tc.want)
 		}
 	}
 
-	speed := merit.Leaf(speedKey, 0.5)
-	if speed.Key() != speedKey || speed.At(speed.Key()).Score() != 0.5 || !speed.At("Missing").IsZero() {
+	speed := merit.Leaf("Speed", 0.5)
+	if speed.Name() != "Speed" || speed.At(speed.Name()).Score() != 0.5 || !speed.At("Missing").IsZero() {
 		t.Fatalf("unexpected leaf lookup on %v", speed)
 	}
 	assert.Prints(t, speed, `
