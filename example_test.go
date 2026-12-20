@@ -23,10 +23,10 @@ func Example() {
 	fmt.Print(overall)
 	fmt.Printf("quality only: %.4f\n", overall.At("Quality").Score())
 	// Output:
-	// 0.8434 [########..] M (geometric)
-	// 0.8836 [#########.] +- 80% Quality (harmonic)
-	// 0.9200 [#########.] |  +- Accuracy
-	// 0.8500 [#########.] |  \- Coverage
-	// 0.7000 [#######...] \- 20% Speed
+	// 0.8434 ████████░░ M (geometric)
+	// 0.8836 █████████░ ├─ 80% Quality (harmonic)
+	// 0.9200 █████████░ │  ├─ Accuracy
+	// 0.8500 █████████░ │  └─ Coverage
+	// 0.7000 ███████░░░ └─ 20% Speed
 	// quality only: 0.8836
 }

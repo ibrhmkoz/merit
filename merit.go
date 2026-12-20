@@ -78,7 +78,7 @@ func (n Node) At(key Key) Node {
 }
 
 // String formats the score subtree with a fixed-width [0, 1] score and bar gutter on the left,
-// followed by ASCII tree connectors, combinator names, and normalized weights.
+// followed by box-drawing tree connectors, combinator names, and normalized weights.
 // Bars reflect the unrounded score, reserving empty and full bars for exact 0 and 1.
 func (n Node) String() string {
 	if n.e == nil {
@@ -246,9 +246,9 @@ func (e *entry) writeChildren(out *strings.Builder, prefix string) {
 	}
 	for i := range e.children {
 		c := &e.children[i]
-		connector, nextPrefix := "+-", prefix+"|  "
+		connector, nextPrefix := "├─", prefix+"│  "
 		if i == len(e.children)-1 {
-			connector, nextPrefix = `\-`, prefix+"   "
+			connector, nextPrefix = "└─", prefix+"   "
 		}
 
 		var score float64
@@ -304,7 +304,7 @@ func bar(score float64) string {
 	default:
 		filled = max(1, min(9, int(math.Round(score*10))))
 	}
-	return "[" + strings.Repeat("#", filled) + strings.Repeat(".", 10-filled) + "]"
+	return strings.Repeat("█", filled) + strings.Repeat("░", 10-filled)
 }
 
 func clamp01(score float64) float64 {
