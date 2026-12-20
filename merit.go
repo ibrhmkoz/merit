@@ -196,7 +196,7 @@ func isActiveWeight(weight float64) bool {
 func unweightedEdges(children []Node) []edge {
 	edges := make([]edge, len(children))
 	for i, child := range children {
-		edges[i] = edge{node: child.e}
+		edges[i] = edge{node: child.e, kind: weightNone}
 	}
 	return edges
 }
@@ -287,13 +287,20 @@ func (e *entry) writeChildren(out *strings.Builder, prefix string) {
 
 		fmt.Fprintf(out, "%.4f %s %s%s", score, bar(score), prefix, connector)
 		var parts []string
-		if c.kind == weightActive {
+		switch c.kind {
+		case weightNone:
+			if label != "" {
+				parts = append(parts, label)
+			}
+		case weightActive:
 			parts = append(parts, formatWeight(c.weight))
-		}
-		if label != "" {
-			parts = append(parts, label)
-		}
-		if c.kind == weightDropped {
+			if label != "" {
+				parts = append(parts, label)
+			}
+		case weightDropped:
+			if label != "" {
+				parts = append(parts, label)
+			}
 			parts = append(parts, "(dropped)")
 		}
 		if len(parts) > 0 {
