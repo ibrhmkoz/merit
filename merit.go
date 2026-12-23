@@ -83,9 +83,10 @@ func (n Node) At(name string) Node {
 	return Node{e: n.e.find(name)}
 }
 
-// String formats the score subtree with a fixed-width [0, 1] score and bar gutter on the left,
-// followed by box-drawing tree connectors, combinator names, and normalized weights.
+// String formats the score subtree with a fixed-width [0, 1] score and 80-step caliper bar
+// on the left, followed by box-drawing tree connectors, combinator names, and normalized weights.
 // Bars reflect the unrounded score, reserving empty and full bars for exact 0 and 1.
+// Dropped branches mute their gutter so inactive nodes never look like active zeros or scores.
 func (n Node) String() string {
 	if n.e == nil {
 		return ""
@@ -143,7 +144,7 @@ func combineEqual(name string, op combinator, children []Node, reduce func([]ter
 	if len(children) == 0 {
 		return branch(name, op, 0, nil)
 	}
-	weight := 1 / float64(len(children))
+	weight := 1.0 / float64(len(children))
 	terms := make([]term, len(children))
 	for i, child := range children {
 		terms[i] = term{score: child.Score(), weight: weight}
@@ -259,15 +260,12 @@ func (e *entry) find(name string) *entry {
 
 func (e *entry) writeRoot(out *strings.Builder) {
 	fmt.Fprintf(out, "%.4f %s", e.score, bar(e.score))
-	if label := e.label(); label != "" {
-		out.WriteByte(' ')
-		out.WriteString(label)
-	}
+	writeTokens(out, e.label())
 	out.WriteByte('\n')
-	e.writeChildren(out, "")
+	e.writeChildren(out, "", false)
 }
 
-func (e *entry) writeChildren(out *strings.Builder, prefix string) {
+func (e *entry) writeChildren(out *strings.Builder, prefix string, dropped bool) {
 	if e == nil {
 		return
 	}
@@ -278,39 +276,53 @@ func (e *entry) writeChildren(out *strings.Builder, prefix string) {
 			connector, nextPrefix = "└─", prefix+"   "
 		}
 
-		var score float64
-		label := "<zero>"
-		if c.node != nil {
-			score = c.node.score
-			label = c.node.label()
+		childDropped := dropped || c.kind == weightDropped
+		if childDropped {
+			fmt.Fprintf(out, "  --   %s %s%s", droppedBar, prefix, connector)
+		} else {
+			score := entryScore(c.node)
+			fmt.Fprintf(out, "%.4f %s %s%s", score, bar(score), prefix, connector)
 		}
-
-		fmt.Fprintf(out, "%.4f %s %s%s", score, bar(score), prefix, connector)
-		var parts []string
-		switch c.kind {
-		case weightNone:
-			if label != "" {
-				parts = append(parts, label)
-			}
-		case weightActive:
-			parts = append(parts, formatWeight(c.weight))
-			if label != "" {
-				parts = append(parts, label)
-			}
-		case weightDropped:
-			if label != "" {
-				parts = append(parts, label)
-			}
-			parts = append(parts, "(dropped)")
-		}
-		if len(parts) > 0 {
-			out.WriteByte(' ')
-			out.WriteString(strings.Join(parts, " "))
-		}
+		writeEdgeParts(out, c)
 		out.WriteByte('\n')
 
-		c.node.writeChildren(out, nextPrefix)
+		c.node.writeChildren(out, nextPrefix, childDropped)
 	}
+}
+
+func writeEdgeParts(out *strings.Builder, c *edge) {
+	label := entryLabel(c.node)
+	switch c.kind {
+	case weightNone:
+		writeTokens(out, label)
+	case weightActive:
+		writeTokens(out, formatWeight(c.weight), label)
+	case weightDropped:
+		writeTokens(out, label, "(dropped)")
+	}
+}
+
+func writeTokens(out *strings.Builder, tokens ...string) {
+	for _, tok := range tokens {
+		if tok != "" {
+			out.WriteByte(' ')
+			out.WriteString(tok)
+		}
+	}
+}
+
+func entryScore(e *entry) float64 {
+	if e == nil {
+		return 0
+	}
+	return e.score
+}
+
+func entryLabel(e *entry) string {
+	if e == nil {
+		return "<zero>"
+	}
+	return e.label()
 }
 
 func formatWeight(weight float64) string {
@@ -337,18 +349,41 @@ func (e *entry) label() string {
 	}
 }
 
+const (
+	barCells   = 10
+	barEighths = barCells * 8
+	droppedBar = "▕╌╌╌╌╌╌╌╌╌╌▏"
+)
+
+var eighthBlocks = [8]rune{' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉'}
+
 func bar(score float64) string {
-	// Reserve 0 and 10 cells for exact 0 and 1 so soft floors stay distinct from red-line cliffs.
+	// Reserve 0 and 80 eighths for exact 0 and 1 so soft floors stay distinct from red-line cliffs.
 	var filled int
 	switch {
 	case score <= 0:
 		filled = 0
 	case score >= 1:
-		filled = 10
+		filled = barEighths
 	default:
-		filled = max(1, min(9, int(math.Round(score*10))))
+		filled = max(1, min(barEighths-1, int(math.Round(score*barEighths))))
 	}
-	return strings.Repeat("█", filled) + strings.Repeat("░", 10-filled)
+	full, rem := filled/8, filled%8
+	var out strings.Builder
+	out.WriteRune('▕')
+	for range full {
+		out.WriteRune('█')
+	}
+	used := full
+	if rem > 0 {
+		out.WriteRune(eighthBlocks[rem])
+		used++
+	}
+	for range barCells - used {
+		out.WriteByte(' ')
+	}
+	out.WriteRune('▏')
+	return out.String()
 }
 
 func clamp01(score float64) float64 {

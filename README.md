@@ -35,11 +35,11 @@ fmt.Printf("quality only: %.4f\n", m.At("Quality").Score())
 ```
 
 ```text
-0.8434 ████████░░ M (geometric)
-0.8836 █████████░ ├─ 80% Quality (harmonic)
-0.9200 █████████░ │  ├─ Accuracy
-0.8500 █████████░ │  └─ Coverage
-0.7000 ███████░░░ └─ 20% Speed
+0.8434 ▕████████▍ ▏ M (geometric)
+0.8836 ▕████████▉ ▏ ├─ 80% Quality (harmonic)
+0.9200 ▕█████████▎▏ │  ├─ Accuracy
+0.8500 ▕████████▌ ▏ │  └─ Coverage
+0.7000 ▕███████   ▏ └─ 20% Speed
 quality only: 0.8836
 ```
 
@@ -47,7 +47,7 @@ quality only: 0.8836
 
 ### 1. Flat Trees, One Boundary
 
-Different signals speak different units: milliseconds, error rates, counts. Every node in `merit` speaks one unit: `[0, 1]` Harrington desirability.
+Different signals speak different units. Latency uses milliseconds, error rates use ratios, and retries use counts. Every node in `merit` speaks one unit (`[0, 1]` Harrington desirability).
 
 Keep raw measurements and red lines inside `Leaf` constructors. Do not split a tree into taxonomy folders like `Guardrails` vs. `Utility`. Every branch must express a real trade-off.
 
@@ -67,8 +67,8 @@ M                                             M (geometric)
 
 Like Dijkstra banning `GOTO`, `merit` removes operators that silently break composition. Every combinator obeys two invariants:
 
-1. **Idempotent:** `op(x, ..., x) = x`. Adding children never shrinks or inflates the scale.
-2. **Continuously zero-absorbing:** as any active child approaches `0`, the result smoothly approaches `0`. `0` is not a magic sentinel; it is the continuous bottom of `[0, 1]`.
+1. **Idempotent.** `op(x, ..., x) = x`. Adding children never shrinks or inflates the scale.
+2. **Continuously zero-absorbing.** As any active child approaches `0`, the result smoothly approaches `0`. `0` is not a magic sentinel. It is the continuous bottom of `[0, 1]`.
 
 Only three trade-offs remain:
 
@@ -78,7 +78,7 @@ Only three trade-offs remain:
 | `Harmonic` / `WeightedHarmonic` | Bottleneck, smooth gradient | `0.5538` | Precision/recall pairs (F1), flat rollout trees where one bad signal must stand out. |
 | `Geometric` / `WeightedGeometric` | Proportional (constant elasticity) | `0.6000` | Distinct axes like Quality vs. Speed. A 10% drop has the same relative cost everywhere. |
 
-Weights are relative and normalized automatically (`4:1` equals `0.80:0.20`). Non-positive or non-finite weights drop out cleanly.
+Weights are relative and normalized automatically (`4:1` equals `0.80:0.20`). Non-positive or non-finite weights drop out cleanly and render a muted gutter.
 
 #### Excluded on Purpose
 
@@ -100,11 +100,34 @@ Degradation on `(x, 1, 1, 1, 1)` as one leaf approaches `0`:
 
 ### 3. Test Your Metric Like Software
 
-Every metric invites gaming (Goodhart's law). Write tests that try to break it:
+Every metric invites gaming (Goodhart's law). Snapshot the math visually instead of guessing from isolated floats.
 
-- **Adversarial attacks:** Skip hard inputs to look fast. Relabel failures as timeouts. Verify the score drops.
-- **Golden pairs:** Pick `(better, worse)` runs where human judgment is certain, and assert `Evaluate(better).Score() > Evaluate(worse).Score()`.
-- **Boundaries and jitter:** Assert behavior on `0`, `NaN`, `Inf`, negative inputs, and small timing noise.
+Plot leaf curves with `merit.Curve(httpErrors, 0, 0.07)` to spot steep cliffs before small measurement jitter zeroes out a run:
+
+```text
+     ┌────────────────────────────────┐ HTTP5xx
+1.00 ┤█▄                              │
+     │███▅▁                           │
+0.50 ┤█████▇▄▂                        │
+     │█████████▆▅▄▂▁                  │
+0.00 ┤███████████████▇▇▆▅▅▄▄▃         │
+     └────────────────────────────────┘
+      0           0.035           0.07
+```
+
+Compare honest vs. adversarial runs with `merit.Diff(honest, cheated)` to see every trade-off vector at once:
+
+```text
+-0.1253 ▕···········◄─○··▏ 0.8434 → 0.7181 M (geometric)
+-0.2140 ▕··········◄──○··▏ 0.8836 → 0.6696 ├─ 80% Quality (harmonic)
++0.0200 ▕··············►·▏ 0.9200 → 0.9400 │  ├─ Accuracy
+-0.3300 ▕········◄────○··▏ 0.8500 → 0.5200 │  └─ Coverage
++0.2500 ▕···········○──►·▏ 0.7000 → 0.9500 └─ 20% Speed
+```
+
+- **Adversarial attacks.** Skip hard inputs to look fast. Relabel failures as timeouts. Snapshot `merit.Diff(honest, cheated)` to verify the cheat loses.
+- **Golden pairs.** Pick `(better, worse)` runs where human judgment is certain, and assert `Evaluate(better).Score() > Evaluate(worse).Score()`.
+- **Boundaries and jitter.** Assert behavior on `0`, `NaN`, `Inf`, negative inputs, and small timing noise.
 
 ## License
 

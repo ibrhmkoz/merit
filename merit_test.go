@@ -41,7 +41,7 @@ func TestLeafAndZeroValue(t *testing.T) {
 		t.Fatalf("unexpected leaf lookup on %v", speed)
 	}
 	assert.Prints(t, speed, `
-		0.5000 █████░░░░░ Speed
+		0.5000 ▕█████     ▏ Speed
 	`)
 }
 
@@ -161,9 +161,9 @@ func TestWeightedCombinators(t *testing.T) {
 		t.Errorf("WeightedGeometric huge weights = %.16f, want 0.10", hugeGeom.Score())
 	}
 	assert.Prints(t, hugeHarm, `
-		0.1000 █░░░░░░░░░ HugeH (harmonic)
-		0.1000 █░░░░░░░░░ ├─ 50% A
-		0.1000 █░░░░░░░░░ └─ 50% B
+		0.1000 ▕█         ▏ HugeH (harmonic)
+		0.1000 ▕█         ▏ ├─ 50% A
+		0.1000 ▕█         ▏ └─ 50% B
 	`)
 
 	// All-1.0 children stay exact 1.0 with a full 10-cell bar across tricky denominators.
@@ -177,10 +177,10 @@ func TestWeightedCombinators(t *testing.T) {
 		t.Errorf("WeightedHarmonic(1, 1, 1) with 2:3:1 = %.17f, want exact 1", allOneWeighted.Score())
 	}
 	assert.Prints(t, allOneWeighted, `
-		1.0000 ██████████ Rollout (harmonic)
-		1.0000 ██████████ ├─ 33% API
-		1.0000 ██████████ ├─ 50% DB
-		1.0000 ██████████ └─ 17% Cache
+		1.0000 ▕██████████▏ Rollout (harmonic)
+		1.0000 ▕██████████▏ ├─ 33% API
+		1.0000 ▕██████████▏ ├─ 50% DB
+		1.0000 ▕██████████▏ └─ 17% Cache
 	`)
 
 	nineOnes := make([]merit.Node, 9)
@@ -215,24 +215,48 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(availability, 0.40),
 	)
 	assert.Prints(t, service, `
-		0.7849 ████████░░ Service (geometric)
-		0.8471 ████████░░ ├─ 60% Diagnosis (harmonic)
-		0.9000 █████████░ │  ├─ Detection
-		0.8000 ████████░░ │  └─ Fidelity
-		0.7000 ███████░░░ └─ 40% Availability (min)
-		0.9500 █████████░    ├─ Primary
-		0.7000 ███████░░░    └─ Replica
+		0.7849 ▕███████▉  ▏ Service (geometric)
+		0.8471 ▕████████▌ ▏ ├─ 60% Diagnosis (harmonic)
+		0.9000 ▕█████████ ▏ │  ├─ Detection
+		0.8000 ▕████████  ▏ │  └─ Fidelity
+		0.7000 ▕███████   ▏ └─ 40% Availability (min)
+		0.9500 ▕█████████▌▏    ├─ Primary
+		0.7000 ▕███████   ▏    └─ Replica
 	`)
 	assert.Prints(t, service.At("Diagnosis"), `
-		0.8471 ████████░░ Diagnosis (harmonic)
-		0.9000 █████████░ ├─ Detection
-		0.8000 ████████░░ └─ Fidelity
+		0.8471 ▕████████▌ ▏ Diagnosis (harmonic)
+		0.9000 ▕█████████ ▏ ├─ Detection
+		0.8000 ▕████████  ▏ └─ Fidelity
 	`)
 	assert.Prints(t, service.At("Replica"), `
-		0.7000 ███████░░░ Replica
+		0.7000 ▕███████   ▏ Replica
 	`)
 
-	// Exact 0 and 1 keep distinct bars; interior values clamp to 1..9 cells.
+	// Sub-cell eighth-blocks separate every 1/8th step within a single character cell.
+	eighths := merit.Min(
+		"Eighths",
+		merit.Leaf("E1", 1.0/80.0),
+		merit.Leaf("E2", 2.0/80.0),
+		merit.Leaf("E3", 3.0/80.0),
+		merit.Leaf("E4", 4.0/80.0),
+		merit.Leaf("E5", 5.0/80.0),
+		merit.Leaf("E6", 6.0/80.0),
+		merit.Leaf("E7", 7.0/80.0),
+		merit.Leaf("E8", 8.0/80.0),
+	)
+	assert.Prints(t, eighths, `
+		0.0125 ▕▏         ▏ Eighths (min)
+		0.0125 ▕▏         ▏ ├─ E1
+		0.0250 ▕▎         ▏ ├─ E2
+		0.0375 ▕▍         ▏ ├─ E3
+		0.0500 ▕▌         ▏ ├─ E4
+		0.0625 ▕▋         ▏ ├─ E5
+		0.0750 ▕▊         ▏ ├─ E6
+		0.0875 ▕▉         ▏ ├─ E7
+		0.1000 ▕█         ▏ └─ E8
+	`)
+
+	// Exact 0 and 1 keep distinct bars; interior values clamp to 1..79 eighths.
 	boundaries := merit.Geometric(
 		"Boundaries",
 		merit.Leaf("Floor", 0.04),
@@ -240,10 +264,10 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Leaf("Ideal", 1.00),
 	)
 	assert.Prints(t, boundaries, `
-		0.3374 ███░░░░░░░ Boundaries (geometric)
-		0.0400 █░░░░░░░░░ ├─ Floor
-		0.9600 █████████░ ├─ NearIdeal
-		1.0000 ██████████ └─ Ideal
+		0.3374 ▕███▍      ▏ Boundaries (geometric)
+		0.0400 ▕▍         ▏ ├─ Floor
+		0.9600 ▕█████████▋▏ ├─ NearIdeal
+		1.0000 ▕██████████▏ └─ Ideal
 	`)
 
 	// Bar reflects the unrounded score, so tiny positive floors stay distinct from exact 0/1.
@@ -253,12 +277,12 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Leaf("AlmostOne", 0.99996),
 	)
 	assert.Prints(t, nearExtremes, `
-		0.0000 █░░░░░░░░░ Extremes (min)
-		0.0000 █░░░░░░░░░ ├─ AlmostZero
-		1.0000 █████████░ └─ AlmostOne
+		0.0000 ▕▏         ▏ Extremes (min)
+		0.0000 ▕▏         ▏ ├─ AlmostZero
+		1.0000 ▕█████████▉▏ └─ AlmostOne
 	`)
 
-	// Dropped weights omit percentages; tiny active weights show <1%, and 199:1 stays aligned as 99%/1%.
+	// Dropped weights mute the gutter so inactive zero leaves never look like red-line alarms.
 	rollout := merit.WeightedHarmonic(
 		"Rollout",
 		merit.Weight(merit.Leaf("Rigor", 0.90), 400),
@@ -267,11 +291,34 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(merit.Leaf("Canary", 0.00), 0),
 	)
 	assert.Prints(t, rollout, `
-		0.7759 ████████░░ Rollout (harmonic)
-		0.9000 █████████░ ├─ 80% Rigor
-		0.5000 █████░░░░░ ├─ 20% Speed
-		0.8000 ████████░░ ├─ <1% Tiny
-		0.0000 ░░░░░░░░░░ └─ Canary (dropped)
+		0.7759 ▕███████▊  ▏ Rollout (harmonic)
+		0.9000 ▕█████████ ▏ ├─ 80% Rigor
+		0.5000 ▕█████     ▏ ├─ 20% Speed
+		0.8000 ▕████████  ▏ ├─ <1% Tiny
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ └─ Canary (dropped)
+	`)
+
+	// Descendants of a dropped branch and dropped zero Nodes also mute their gutters.
+	canaryGroup := merit.Harmonic("CanaryGroup", merit.Leaf("CanaryAPI", 0.90), merit.Leaf("CanaryDB", 0.00))
+	droppedSubtree := merit.WeightedGeometric(
+		"Prod",
+		merit.Weight(merit.Leaf("Live", 0.95), 1),
+		merit.Weight(canaryGroup, 0),
+		merit.Weight(merit.Node{}, 0),
+	)
+	assert.Prints(t, droppedSubtree, `
+		0.9500 ▕█████████▌▏ Prod (geometric)
+		0.9500 ▕█████████▌▏ ├─ 100% Live
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ ├─ CanaryGroup (harmonic) (dropped)
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ │  ├─ CanaryAPI
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ │  └─ CanaryDB
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ └─ <zero> (dropped)
+	`)
+	// Inspecting canaryGroup directly still formats its own evaluated subtree as active.
+	assert.Prints(t, canaryGroup, `
+		0.0000 ▕          ▏ CanaryGroup (harmonic)
+		0.9000 ▕█████████ ▏ ├─ CanaryAPI
+		0.0000 ▕          ▏ └─ CanaryDB
 	`)
 
 	halfPercent := merit.WeightedGeometric(
@@ -280,9 +327,9 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(merit.Leaf("Fatal", 0.00), 1),
 	)
 	assert.Prints(t, halfPercent, `
-		0.0000 ░░░░░░░░░░ HalfPercent (geometric)
-		0.9000 █████████░ ├─ 99% Healthy
-		0.0000 ░░░░░░░░░░ └─  1% Fatal
+		0.0000 ▕          ▏ HalfPercent (geometric)
+		0.9000 ▕█████████ ▏ ├─ 99% Healthy
+		0.0000 ▕          ▏ └─  1% Fatal
 	`)
 
 	// At skips dropped branches so active siblings with the same key win, and dropped-only keys return zero.
@@ -307,10 +354,10 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(merit.Leaf("C", 0.70), math.Inf(1)),
 	)
 	assert.Prints(t, allDropped, `
-		0.0000 ░░░░░░░░░░ AllDropped (geometric)
-		0.9000 █████████░ ├─ A (dropped)
-		0.8000 ████████░░ ├─ B (dropped)
-		0.7000 ███████░░░ └─ C (dropped)
+		0.0000 ▕          ▏ AllDropped (geometric)
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ ├─ A (dropped)
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ ├─ B (dropped)
+		  --   ▕╌╌╌╌╌╌╌╌╌╌▏ └─ C (dropped)
 	`)
 
 	// Three-level nesting exercises both "│  " and "   " continuation prefixes.
@@ -324,14 +371,14 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Min("BranchB", merit.Leaf("L4", 0.60)),
 	)
 	assert.Prints(t, deep, `
-		0.6481 ██████░░░░ Root (geometric)
-		0.7000 ███████░░░ ├─ BranchA (min)
-		0.8471 ████████░░ │  ├─ SubA (harmonic)
-		0.9000 █████████░ │  │  ├─ L1
-		0.8000 ████████░░ │  │  └─ L2
-		0.7000 ███████░░░ │  └─ L3
-		0.6000 ██████░░░░ └─ BranchB (min)
-		0.6000 ██████░░░░    └─ L4
+		0.6481 ▕██████▌   ▏ Root (geometric)
+		0.7000 ▕███████   ▏ ├─ BranchA (min)
+		0.8471 ▕████████▌ ▏ │  ├─ SubA (harmonic)
+		0.9000 ▕█████████ ▏ │  │  ├─ L1
+		0.8000 ▕████████  ▏ │  │  └─ L2
+		0.7000 ▕███████   ▏ │  └─ L3
+		0.6000 ▕██████    ▏ └─ BranchB (min)
+		0.6000 ▕██████    ▏    └─ L4
 	`)
 
 	// Weighted zero Node child, unnamed leaf, and unnamed branch format cleanly without extra spaces.
@@ -341,16 +388,16 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		merit.Weight(merit.Leaf("Present", 0.80), 1),
 	)
 	assert.Prints(t, weightedZero, `
-		0.0000 ░░░░░░░░░░ WeightedZero (geometric)
-		0.0000 ░░░░░░░░░░ ├─ 50% <zero>
-		0.8000 ████████░░ └─ 50% Present
+		0.0000 ▕          ▏ WeightedZero (geometric)
+		0.0000 ▕          ▏ ├─ 50% <zero>
+		0.8000 ▕████████  ▏ └─ 50% Present
 	`)
 	assert.Prints(t, merit.Leaf("", 0.5), `
-		0.5000 █████░░░░░
+		0.5000 ▕█████     ▏
 	`)
 	assert.Prints(t, merit.Min("", merit.Leaf("API", 0.5)), `
-		0.5000 █████░░░░░ (min)
-		0.5000 █████░░░░░ └─ API
+		0.5000 ▕█████     ▏ (min)
+		0.5000 ▕█████     ▏ └─ API
 	`)
 
 	// A zero Node child stays visible as <zero> and is skipped by At("") in favor of a real unnamed leaf.
@@ -359,13 +406,13 @@ func TestTreeLookupAndFormatting(t *testing.T) {
 		t.Fatalf(`At("") = (isZero=%v score=%v), want real unnamed leaf 0.80`, found.IsZero(), found.Score())
 	}
 	assert.Prints(t, withZero, `
-		0.0000 ░░░░░░░░░░ Partial (min)
-		0.0000 ░░░░░░░░░░ ├─ <zero>
-		0.8000 ████████░░ └─
+		0.0000 ▕          ▏ Partial (min)
+		0.0000 ▕          ▏ ├─ <zero>
+		0.8000 ▕████████  ▏ └─
 	`)
 
 	assert.Prints(t, merit.Min("Empty"), `
-		0.0000 ░░░░░░░░░░ Empty (min)
+		0.0000 ▕          ▏ Empty (min)
 	`)
 }
 
